@@ -50,8 +50,8 @@ jobs:
       - name: Calculate next version
         id: version
         env:
-          BUMP: ${{ inputs.bump || 'patch' }}
-          PRERELEASE: ${{ github.event_name == 'push' && contains(github.event.head_commit.message, '[release-icons-compatibility]') || inputs.prerelease || false }}
+          BUMP: ${{ github.event_name == 'push' && contains(github.event.head_commit.message, '[release-icons-compatibility-promote]') && 'promote' || inputs.bump || 'patch' }}
+          PRERELEASE: ${{ github.event_name == 'push' && contains(github.event.head_commit.message, '[release-icons-compatibility-beta]') || inputs.prerelease || false }}
           REPOSITORY: ${{ github.repository }}
         run: |
           git fetch --tags --force
@@ -128,7 +128,7 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TAG: ${{ steps.version.outputs.tag }}
           VERSION: ${{ steps.version.outputs.version }}
-          PRERELEASE: ${{ github.event_name == 'push' && contains(github.event.head_commit.message, '[release-icons-compatibility]') || inputs.prerelease || false }}
+          PRERELEASE: ${{ github.event_name == 'push' && contains(github.event.head_commit.message, '[release-icons-compatibility-beta]') || inputs.prerelease || false }}
         run: |
           NOTES_ARGS=()
           if [ "$PRERELEASE" = "true" ]; then
