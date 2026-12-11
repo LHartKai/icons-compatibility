@@ -2,7 +2,7 @@
   "id": "icons-compatibility",
   "title": "Icons Compatibility",
   "description": "Prevents Image Context by TheRipper93 from opening its image context menu over Token HUD status effects.",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "authors": [
     {
       "name": "LHartKai",
@@ -11,7 +11,7 @@
   ],
   "url": "https://github.com/LHartKai/icons-compatibility",
   "manifest": "https://github.com/LHartKai/icons-compatibility/releases/latest/download/module.json",
-  "download": "https://github.com/LHartKai/icons-compatibility/releases/download/v0.1.0/icons-compatibility.zip",
+  "download": "https://github.com/LHartKai/icons-compatibility/releases/download/v0.2.0/icons-compatibility.zip",
   "compatibility": {
     "minimum": "14",
     "verified": "14"
