@@ -1,0 +1,18 @@
+{
+  "id": "icons-compatibility",
+  "title": "Icons Compatibility",
+  "description": "Prevents Image Context from interfering with Token effect context menus.",
+  "version": "0.1.0",
+  "authors": [
+    {
+      "name": "LHartKai"
+    }
+  ],
+  "compatibility": {
+    "minimum": "14",
+    "verified": "14"
+  },
+  "esmodules": [
+    "scripts/icons-compatibility.js"
+  ]
+}
