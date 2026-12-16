@@ -1,19 +1,15 @@
 /**
  * Icons Compatibility
  *
- * Small, narrowly-scoped compatibility fixes for Foundry VTT v14.
- *
- * 1. Prevents TheRipper93's Image Context module from opening its image menu
- *    when the user right-clicks an effect in the Token HUD status-effects palette.
- * 2. When Status Icon Counters is active, normalizes non-uniform scaling on
- *    token effect display objects after a token refresh. This prevents a
- *    status icon (or its wrapper) from being rendered wider/taller temporarily
- *    when another module refreshes the counter overlay.
+ * Foundry VTT v14 compatibility fixes for:
+ * - Image Context in the Token HUD.
+ * - Simraki's Radial Effects when used with Status Icon Counters.
  */
 
 const MODULE_ID = "icons-compatibility";
 const IMAGE_CONTEXT_MODULE_ID = "image-context";
 const STATUS_COUNTER_MODULE_ID = "statuscounter";
+const SIMRAKI_RADIAL_EFFECTS_MODULE_ID = "simraki-radial-effects";
 
 /**
  * Selectors used by Foundry's Token HUD status-effect entries.
@@ -54,82 +50,65 @@ function getActiveTokenEffectEntry(target) {
 }
 
 /**
- * Correct a non-uniform scale while preserving the object's vertical scale.
+ * Simraki's Radial Effects names its two-axis hover scale animation with
+ * Symbol("sre-effect-hover"). Status Icon Counters adds PIXI.Text badges to
+ * those same icon containers. In this combination, the transient hover scale
+ * can make the complete icon/badge composition appear to stretch and then
+ * snap back.
  *
- * Token status icons are square source assets (or are clipped/masked by their
- * icon renderer). If a module leaves a display object with different X/Y
- * scales during a refresh, the icon appears stretched. Applying the same
- * magnitude to both axes preserves the intended size while removing the
- * distortion. Negative scale signs are retained for flipped objects.
+ * Keep the normal 1:1 icon scale (the module's base size) while preserving
+ * the opacity part of the hover animation. This is deliberately limited to
+ * Simraki's own named hover animation and only runs when both modules are
+ * active. Other Canvas animations remain untouched.
  */
-function normalizeDisplayObjectScale(displayObject) {
-  const scale = displayObject?.scale;
-  if (!scale) return false;
+function installSimrakiStatusCounterCompatibility() {
+  const simrakiActive = game.modules.get(SIMRAKI_RADIAL_EFFECTS_MODULE_ID)?.active;
+  const countersActive = game.modules.get(STATUS_COUNTER_MODULE_ID)?.active;
 
-  const scaleX = Number(scale.x);
-  const scaleY = Number(scale.y);
+  if (!simrakiActive || !countersActive) return;
 
-  if (!Number.isFinite(scaleX) || !Number.isFinite(scaleY)) return false;
-  if (scaleY === 0 || Math.abs(scaleX - scaleY) < 0.001) return false;
-
-  const normalizedX = Math.sign(scaleX || 1) * Math.abs(scaleY);
-  const normalizedY = Math.sign(scaleY || 1) * Math.abs(scaleY);
-
-  if (typeof scale.set === "function") {
-    scale.set(normalizedX, normalizedY);
-  } else {
-    scale.x = normalizedX;
-    scale.y = normalizedY;
+  if (typeof libWrapper === "undefined") {
+    console.warn(
+      `[${MODULE_ID}] Simraki's Radial Effects + Status Icon Counters are active, but libWrapper is unavailable; hover-scale compatibility was not installed.`
+    );
+    return;
   }
 
-  return true;
-}
+  libWrapper.register(
+    MODULE_ID,
+    "foundry.canvas.animation.CanvasAnimation.animate",
+    function (wrapped, keyframes, options = {}) {
+      const isSimrakiHoverAnimation =
+        options?.name?.description === "sre-effect-hover";
 
-const pendingTokenScaleFixes = new WeakSet();
-const loggedTokenScaleFixes = new WeakSet();
-
-/**
- * Status Icon Counters can cause status effects to be refreshed while their
- * canvas icon wrappers are being updated. Normalize only the Token's effect
- * container and its direct icon children, and only while Status Icon Counters
- * is active. Running on the next animation frame lets the other refresh
- * handlers finish before the final scale is applied.
- */
-function installStatusCounterScaleCompatibility() {
-  Hooks.on("refreshToken", (token) => {
-    if (!game.modules.get(STATUS_COUNTER_MODULE_ID)?.active) return;
-    if (!token?.effects || pendingTokenScaleFixes.has(token)) return;
-    if (typeof requestAnimationFrame !== "function") return;
-
-    pendingTokenScaleFixes.add(token);
-
-    requestAnimationFrame(() => {
-      pendingTokenScaleFixes.delete(token);
-
-      // The module may have been disabled between scheduling and execution.
-      if (!game.modules.get(STATUS_COUNTER_MODULE_ID)?.active) return;
-
-      const effectContainer = token.effects;
-      const displayObjects = [
-        effectContainer,
-        ...(effectContainer.children ?? [])
-      ];
-
-      let corrected = false;
-      for (const displayObject of displayObjects) {
-        corrected = normalizeDisplayObjectScale(displayObject) || corrected;
+      if (!isSimrakiHoverAnimation || !Array.isArray(keyframes)) {
+        return wrapped(keyframes, options);
       }
 
-      // Keep the console useful when diagnosing an installation, without
-      // emitting a message on every token refresh.
-      if (corrected && !loggedTokenScaleFixes.has(token)) {
-        loggedTokenScaleFixes.add(token);
-        console.debug(
-          `[${MODULE_ID}] Corrected non-uniform status icon scaling for token ${token.id}.`
-        );
-      }
-    });
-  });
+      // Restore the intended base size in case a previous hover tween had
+      // already changed the icon scale before this animation was replaced.
+      const scaleKeyframe = keyframes.find(
+        (keyframe) =>
+          (keyframe?.attribute === "x" || keyframe?.attribute === "y") &&
+          typeof keyframe?.parent?.set === "function"
+      );
+      scaleKeyframe?.parent?.set(1, 1);
+
+      // Leave alpha keyframes in place so the configured hover opacity still
+      // works. Only the temporary zoom keyframes are removed.
+      const stableKeyframes = keyframes.filter(
+        (keyframe) =>
+          keyframe?.attribute !== "x" && keyframe?.attribute !== "y"
+      );
+
+      return wrapped(stableKeyframes, options);
+    },
+    "WRAPPER"
+  );
+
+  console.log(
+    `[${MODULE_ID}] Installed stable-size compatibility for Simraki's Radial Effects + Status Icon Counters.`
+  );
 }
 
 Hooks.once("init", () => {
@@ -137,7 +116,7 @@ Hooks.once("init", () => {
 });
 
 Hooks.once("ready", () => {
-  installStatusCounterScaleCompatibility();
+  installSimrakiStatusCounterCompatibility();
 
   if (!game.modules.get(IMAGE_CONTEXT_MODULE_ID)?.active) {
     console.log(
