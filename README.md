@@ -16,13 +16,18 @@ Icons Compatibility suppresses the `contextmenu` event only when all of these co
 
 The listener runs during event bubbling on `document.body`, after the Token HUD's own element-level handlers have had the opportunity to process the event. Right-clicks elsewhere in Foundry are left alone.
 
-### Simraki's Radial Effects + Status Icon Counters
+### Simraki's Radial Effects icon scaling
 
-Simraki's Radial Effects animates effect icons on hover by scaling their containers up and then back to their base size. Status Icon Counters adds value/duration badges to those same icon containers.
+Simraki's Radial Effects wraps each token effect sprite in a PIXI container. It stores the icon's intended slot size on that container and scales the original sprite relative to its source texture.
 
-When both modules are active, Icons Compatibility filters only Simraki's named hover-scale animation. It preserves the animation's opacity keyframes and keeps the icon container at its normal 1:1 scale. This avoids the temporary size change while keeping the configured base icon size and the counter badges intact.
+Icons Compatibility adds a narrowly-scoped wrapper around Foundry v14's `Token._refreshEffects`. After the complete synchronous refresh wrapper chain has finished, it schedules one scale check for that token on the next animation frame. The repair:
 
-The compatibility wrapper is narrowly scoped to the `sre-effect-hover` animation. It does not alter other Canvas animations, token effects, counter values, or Simraki's icon layout.
+- Restores a Simraki icon container to its 1:1 base scale when its outer scale has drifted below 1.
+- Recalculates the inner effect sprite's scale from Simraki's stored slot size and the texture's original dimensions.
+- Coalesces repeated refreshes for the same token within one frame.
+- Runs only when Simraki's Radial Effects is active.
+
+This compatibility does **not** require Status Icon Counters. It does not disable Simraki's hover animation or change the icon size multiplier, hexagon geometry, orbit layout, badge values, or other Canvas animations.
 
 ## Compatibility
 
@@ -30,7 +35,6 @@ The compatibility wrapper is narrowly scoped to the `sre-effect-hover` animation
 - Target modules:
   - Image Context (`image-context`)
   - Simraki's Radial Effects (`simraki-radial-effects`)
-  - Status Icon Counters (`statuscounter`)
 
 ## Installation
 
@@ -40,6 +44,6 @@ After a GitHub Release has been published, install using this manifest URL:
 
 ## Development notes
 
-The Status Icon Counters integration in Simraki's Radial Effects creates PIXI text badges within each effect icon container. The compatibility behavior is designed to retain the configured base icon dimensions while preventing the temporary hover zoom in this module combination.
+The scale repair deliberately runs after the synchronous `_refreshEffects` chain, rather than inside Simraki's own rendering function. This allows it to operate independently of wrapper registration order and without modifying Simraki's module files.
 
-In-game testing is required to confirm behavior with the exact installed module versions and game system.
+In-game testing is required to confirm behavior with the installed Foundry, Simraki, game system, and other token-effect modules.
