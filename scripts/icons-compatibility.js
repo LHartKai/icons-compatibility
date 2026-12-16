@@ -1,16 +1,15 @@
 /**
  * Icons Compatibility
  *
- * Prevents TheRipper93's Image Context module from opening its image menu
- * when the user right-clicks an effect in the Token HUD status-effects palette.
- *
- * The listener runs on the document body in the bubble phase. This allows the
- * Token HUD and its own effect handlers to receive the event first, while
- * stopping delegated context-menu handlers higher in the DOM tree.
+ * Foundry VTT v14 compatibility fixes for:
+ * - Image Context in the Token HUD.
+ * - Simraki's Radial Effects when used with Status Icon Counters.
  */
 
 const MODULE_ID = "icons-compatibility";
 const IMAGE_CONTEXT_MODULE_ID = "image-context";
+const STATUS_COUNTER_MODULE_ID = "statuscounter";
+const SIMRAKI_RADIAL_EFFECTS_MODULE_ID = "simraki-radial-effects";
 
 /**
  * Selectors used by Foundry's Token HUD status-effect entries.
@@ -37,10 +36,10 @@ function getActiveTokenEffectEntry(target) {
 
   // Match the palette currently expanded by Foundry itself. This avoids
   // suppressing context menus elsewhere in the Token HUD or Foundry UI.
-  const palette = [...hudElement.querySelectorAll("[data-palette]")]
-    .find((element) =>
+  const palette = [...hudElement.querySelectorAll("[data-palette]")].find(
+    (element) =>
       element.dataset.palette === activePalette && element.contains(target)
-    );
+  );
 
   if (!palette) return null;
 
@@ -50,14 +49,78 @@ function getActiveTokenEffectEntry(target) {
   return effectEntry;
 }
 
+/**
+ * Simraki's Radial Effects names its two-axis hover scale animation with
+ * Symbol("sre-effect-hover"). Status Icon Counters adds PIXI.Text badges to
+ * those same icon containers. In this combination, the transient hover scale
+ * can make the complete icon/badge composition appear to stretch and then
+ * snap back.
+ *
+ * Keep the normal 1:1 icon scale (the module's base size) while preserving
+ * the opacity part of the hover animation. This is deliberately limited to
+ * Simraki's own named hover animation and only runs when both modules are
+ * active. Other Canvas animations remain untouched.
+ */
+function installSimrakiStatusCounterCompatibility() {
+  const simrakiActive = game.modules.get(SIMRAKI_RADIAL_EFFECTS_MODULE_ID)?.active;
+  const countersActive = game.modules.get(STATUS_COUNTER_MODULE_ID)?.active;
+
+  if (!simrakiActive || !countersActive) return;
+
+  if (typeof libWrapper === "undefined") {
+    console.warn(
+      `[${MODULE_ID}] Simraki's Radial Effects + Status Icon Counters are active, but libWrapper is unavailable; hover-scale compatibility was not installed.`
+    );
+    return;
+  }
+
+  libWrapper.register(
+    MODULE_ID,
+    "foundry.canvas.animation.CanvasAnimation.animate",
+    function (wrapped, keyframes, options = {}) {
+      const isSimrakiHoverAnimation =
+        options?.name?.description === "sre-effect-hover";
+
+      if (!isSimrakiHoverAnimation || !Array.isArray(keyframes)) {
+        return wrapped(keyframes, options);
+      }
+
+      // Restore the intended base size in case a previous hover tween had
+      // already changed the icon scale before this animation was replaced.
+      const scaleKeyframe = keyframes.find(
+        (keyframe) =>
+          (keyframe?.attribute === "x" || keyframe?.attribute === "y") &&
+          typeof keyframe?.parent?.set === "function"
+      );
+      scaleKeyframe?.parent?.set(1, 1);
+
+      // Leave alpha keyframes in place so the configured hover opacity still
+      // works. Only the temporary zoom keyframes are removed.
+      const stableKeyframes = keyframes.filter(
+        (keyframe) =>
+          keyframe?.attribute !== "x" && keyframe?.attribute !== "y"
+      );
+
+      return wrapped(stableKeyframes, options);
+    },
+    "WRAPPER"
+  );
+
+  console.log(
+    `[${MODULE_ID}] Installed stable-size compatibility for Simraki's Radial Effects + Status Icon Counters.`
+  );
+}
+
 Hooks.once("init", () => {
   console.log(`[${MODULE_ID}] Initialized`);
 });
 
 Hooks.once("ready", () => {
+  installSimrakiStatusCounterCompatibility();
+
   if (!game.modules.get(IMAGE_CONTEXT_MODULE_ID)?.active) {
     console.log(
-      `[${MODULE_ID}] Image Context is not active; compatibility listener was not installed.`
+      `[${MODULE_ID}] Image Context is not active; its context-menu compatibility listener was not installed.`
     );
     return;
   }
