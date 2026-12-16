@@ -50,7 +50,7 @@ jobs:
       - name: Calculate next version
         id: version
         env:
-          BUMP: ${{ github.event_name == 'push' && contains(github.event.head_commit.message, '[release-icons-compatibility-promote]') && 'promote' || inputs.bump || 'patch' }}
+          BUMP: ${{ github.event_name == 'push' && contains(github.event.head_commit.message, '[release-icons-compatibility-promote]') && 'promote' || github.event_name == 'push' && contains(github.event.head_commit.message, '[release-icons-compatibility-minor]') && 'minor' || inputs.bump || 'patch' }}
           PRERELEASE: ${{ github.event_name == 'push' && contains(github.event.head_commit.message, '[release-icons-compatibility-beta]') || inputs.prerelease || false }}
           REPOSITORY: ${{ github.repository }}
         run: |
