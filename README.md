@@ -42,6 +42,7 @@ When Nik's Token Tags (`niks-token-tags`) and Simraki's Radial Effects (`simraki
 For those letter tags only, the compatibility:
 
 - Skips Simraki's Status Icon Counters badge renderer, so the tag letter is not covered by a stack/duration counter.
+- Keeps the Nik tag ActiveEffect permanent until Nik removes it; duration fields are cleared on creation, existing tags are normalized, and external Status Icon Counters duration changes are rejected while the compatibility is enabled.
 - Prevents Simraki hover animation, click actions, and tooltips from treating the tag as a regular active effect.
 - Removes Simraki's background, border, and decorative frame entirely from the Nik tag. The original Nik icon remains visible; Simraki's icon shape is used only as a clipping mask, with no outline or background drawn.
 
@@ -58,7 +59,7 @@ The following Simraki settings remain active for Nik's Token Tags:
 
 All other Simraki settings are excluded from the tag rendering/interaction path.
 
-The world setting **Nik's Token Tags Compatibility** controls this behavior and is enabled by default. Turning it off restores Simraki's normal handling of those effects, including its Status Icon Counters integration.
+The world setting **Nik's Token Tags Compatibility** controls this behavior and is enabled by default. While enabled, Nik's tags remain permanent until Nik removes them; Status Icon Counters cannot assign their duration. Turning it off restores Simraki's normal handling of those effects, including its Status Icon Counters integration.
 
 ## Compatibility
 
