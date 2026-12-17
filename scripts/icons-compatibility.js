@@ -109,6 +109,24 @@ function normalizeNikTagIconContainer(container, iconSize, getSetting, settingKe
   const iconSprite = container.children?.find((child) => child instanceof PIXI.Sprite);
   if (!iconSprite?.texture) return false;
 
+  const shape = getSetting(settingKeys.EFFECT_SHAPE);
+  const opacity = getSetting(settingKeys.EFFECT_OPACITY);
+  const previousStyle = container[NIK_TAG_CONTAINER_MARKER];
+  const alreadyBare =
+    previousStyle &&
+    typeof previousStyle === "object" &&
+    previousStyle.iconSize === iconSize &&
+    previousStyle.shape === shape &&
+    previousStyle.opacity === opacity &&
+    previousStyle.texture === iconSprite.texture &&
+    container.children.length === 1 &&
+    iconSprite.children?.length === 1 &&
+    iconSprite.mask?.parent === iconSprite;
+
+  // Avoid allocating a new PIXI mask on every token refresh when nothing
+  // about this tag's allowed presentation settings has changed.
+  if (alreadyBare) return false;
+
   // Remove the mask created by Simraki on the previous version of this patch,
   // then remove every nested decoration before applying the clean mask.
   const oldMask = iconSprite.mask;
@@ -142,16 +160,21 @@ function normalizeNikTagIconContainer(container, iconSize, getSetting, settingKe
   const mask = new PIXI.Graphics();
   mask.beginFill(0xffffff);
   mask.drawShape(
-    getNikTagMaskShape(getSetting(settingKeys.EFFECT_SHAPE), maskSize, effectShapes)
+    getNikTagMaskShape(shape, maskSize, effectShapes)
   );
   mask.endFill();
   iconSprite.addChild(mask);
   iconSprite.mask = mask;
 
   container.scale.set(1, 1);
-  container.alpha = getSetting(settingKeys.EFFECT_OPACITY);
+  container.alpha = opacity;
   container[flags.IS_CONTAINER] = true;
-  container[NIK_TAG_CONTAINER_MARKER] = true;
+  container[NIK_TAG_CONTAINER_MARKER] = {
+    iconSize,
+    shape,
+    opacity,
+    texture: iconSprite.texture
+  };
   return true;
 }
 
