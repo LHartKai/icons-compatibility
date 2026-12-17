@@ -1,329 +1,109 @@
+/**
+ * Icons Compatibility
+ *
+ * Foundry VTT v14 compatibility fixes for:
+ * - Image Context in the Token HUD.
+ * - Simraki's Radial Effects icon scaling after token-effect refreshes.
+ * - Nik's Token Tags when rendered by Simraki's Radial Effects.
+ */
+
 const MODULE_ID = "icons-compatibility";
 const IMAGE_CONTEXT_MODULE_ID = "image-context";
 const SIMRAKI_MODULE_ID = "simraki-radial-effects";
 const NIKS_TOKEN_TAGS_MODULE_ID = "niks-token-tags";
 const NIKS_TOKEN_TAGS_COMPAT_SETTING = "niksTokenTagsCompatibility";
 const SIMRAKI_APPLY_PATCH_MARKER = Symbol.for(
-"icons-compatibility.niks-token-tags.applyToToken"
+  "icons-compatibility.niks-token-tags.applyToToken"
 );
+
 const SIMRAKI_FLAGS = {
-IS_CONTAINER: "SRE_IsContainer",
-IS_PROCESSED: "SRE_IsProcessed",
-EFFECT: "SRE_ActiveEffect",
-BG_PARAMS: "SRE_BackgroundParams",
-ANIM_NAME: "SRE_HoverAnimationName",
-STATUS_COUNTER_TEXT: "SRE_StatusCounterText"
+  IS_CONTAINER: "SRE_IsContainer",
+  IS_PROCESSED: "SRE_IsProcessed",
+  EFFECT: "SRE_ActiveEffect",
+  BG_PARAMS: "SRE_BackgroundParams",
+  ANIM_NAME: "SRE_HoverAnimationName",
+  STATUS_COUNTER_TEXT: "SRE_StatusCounterText"
 };
+
 const SCALE_EPSILON = 0.001;
 const pendingScaleFixes = new WeakMap();
 const loggedScaleFixes = new WeakSet();
+
 const EFFECT_ENTRY_SELECTOR = [
-'[data-action="effect"]',
-"[data-status-id]",
-"[data-effect-id]",
-".effect",
-".status-effect",
-".effect-control"
+  '[data-action="effect"]',
+  "[data-status-id]",
+  "[data-effect-id]",
+  ".effect",
+  ".status-effect",
+  ".effect-control"
 ].join(", ");
+
 function getActiveTokenEffectEntry(target) {
-if (!(target instanceof Element)) return null;
-const hud = canvas?.tokens?.hud;
-const hudElement = hud?.element;
-const activePalette = hud?.activePalette;
-if (!(hudElement instanceof HTMLElement) || !activePalette) return null;
-if (!hudElement.contains(target)) return null;
-const palette = [...hudElement.querySelectorAll("[data-palette]")].find(
-(element) =>
-element.dataset.palette === activePalette && element.contains(target)
-);
-if (!palette) return null;
-const effectEntry = target.closest(EFFECT_ENTRY_SELECTOR);
-if (!effectEntry || !palette.contains(effectEntry)) return null;
-return effectEntry;
+  if (!(target instanceof Element)) return null;
+
+  const hud = canvas?.tokens?.hud;
+  const hudElement = hud?.element;
+  const activePalette = hud?.activePalette;
+
+  if (!(hudElement instanceof HTMLElement) || !activePalette) return null;
+  if (!hudElement.contains(target)) return null;
+
+  const palette = [...hudElement.querySelectorAll("[data-palette]")].find(
+    (element) =>
+      element.dataset.palette === activePalette && element.contains(target)
+  );
+
+  if (!palette) return null;
+
+  const effectEntry = target.closest(EFFECT_ENTRY_SELECTOR);
+  if (!effectEntry || !palette.contains(effectEntry)) return null;
+
+  return effectEntry;
 }
+
 function isNikTokenTagEffect(effect) {
-if (!effect) return false;
-const letter = effect.getFlag?.(NIKS_TOKEN_TAGS_MODULE_ID, "combatLetter") ??
-foundry.utils.getProperty(
-effect,
-`flags.${NIKS_TOKEN_TAGS_MODULE_ID}.combatLetter`
-);
-return Boolean(letter);
+  if (!effect) return false;
+
+  const letter = effect.getFlag?.(NIKS_TOKEN_TAGS_MODULE_ID, "combatLetter") ??
+    foundry.utils.getProperty(
+      effect,
+      `flags.${NIKS_TOKEN_TAGS_MODULE_ID}.combatLetter`
+    );
+
+  return Boolean(letter);
 }
+
 function isNikTokenTagsCompatibilityEnabled() {
-if (!game.modules.get(NIKS_TOKEN_TAGS_MODULE_ID)?.active) return false;
-try {
-return game.settings.get(MODULE_ID, NIKS_TOKEN_TAGS_COMPAT_SETTING) !== false;
-} catch (error) {
-return true;
+  if (!game.modules.get(NIKS_TOKEN_TAGS_MODULE_ID)?.active) return false;
+
+  try {
+    return game.settings.get(MODULE_ID, NIKS_TOKEN_TAGS_COMPAT_SETTING) !== false;
+  } catch (error) {
+    // Keep the compatibility enabled when an older world has not loaded the
+    // setting yet; the registered setting defaults to true.
+    return true;
+  }
 }
-}
+
 function refreshAllTokenEffects() {
-for (const token of canvas?.tokens?.placeables ?? []) {
-token._refreshEffects?.();
+  for (const token of canvas?.tokens?.placeables ?? []) {
+    token._refreshEffects?.();
+  }
 }
-}
+
 function getSimrakiSettingDefault(settingKey, fallback) {
-const setting = game.settings.settings?.get?.(
-`${SIMRAKI_MODULE_ID}.${settingKey}`
-);
-return setting?.default ?? fallback;
+  const setting = game.settings.settings?.get?.(
+    `${SIMRAKI_MODULE_ID}.${settingKey}`
+  );
+  return setting?.default ?? fallback;
 }
+
+/**
+ * Render a Nik's Token Tag with Simraki's default frame colors. These two
+ * colors are intentionally not part of the tag compatibility allowlist.
+ */
 function renderNikTagIconContainer(renderIconContainer, sourceSprite, gridScale, iconSize) {
-const settings = game.settings;
-const originalGet = settings.get;
-const defaultBackground = getSimrakiSettingDefault("effectBgColor", "#242731");
-const defaultBorder = getSimrakiSettingDefault("effectBorderColor", "#b39d6b");
-settings.get = function (moduleId, settingKey) {
-if (moduleId === SIMRAKI_MODULE_ID) {
-if (settingKey === "effectBgColor") return defaultBackground;
-if (settingKey === "effectBorderColor") return defaultBorder;
-}
-return originalGet.call(this, moduleId, settingKey);
-};
-try {
-return renderIconContainer(sourceSprite, gridScale, iconSize);
-} finally {
-settings.get = originalGet;
-}
-}
-function removeStatusCounterBadges(container, flags) {
-for (const child of [...(container.children ?? [])]) {
-if (!child?.[flags.STATUS_COUNTER_TEXT]) continue;
-container.removeChild(child);
-child.destroy?.();
-}
-}
-async function installSimrakiNikTokenTagsCompatibility() {
-if (!game.modules.get(SIMRAKI_MODULE_ID)?.active) return;
-if (!game.modules.get(NIKS_TOKEN_TAGS_MODULE_ID)?.active) return;
-try {
-const getRoute = (path) =>
-foundry.utils.getRoute(`modules/${SIMRAKI_MODULE_ID}/${path}`);
-const [
-effectManagerModule,
-effectOrbitModule,
-renderContainerModule,
-statusCounterModule,
-configModule
-] = await Promise.all([
-import(getRoute("scripts/effectManager.js")),
-import(getRoute("scripts/effectOrbit.js")),
-import(getRoute("scripts/renderIconContainer.js")),
-import(getRoute("scripts/integrations/statusIconCounters.js")),
-import(getRoute("scripts/config.js"))
-]);
-const EffectManager = effectManagerModule.EffectManager;
-const computeEffectOrbit = effectOrbitModule.computeEffectOrbit;
-const renderIconContainer = renderContainerModule.renderIconContainer;
-const drawStatusCounter = statusCounterModule.drawStatusCounter;
-const flags = configModule.FLAGS;
-const originalApplyToToken = EffectManager?.prototype?.applyToToken;
-if (
-typeof originalApplyToToken !== "function" ||
-typeof computeEffectOrbit !== "function" ||
-typeof renderIconContainer !== "function" ||
-typeof drawStatusCounter !== "function" ||
-!flags
-) {
-console.warn(
-`[${MODULE_ID}] Could not install Nik's Token Tags compatibility: Simraki's expected rendering API was not found.`
-);
-return;
-}
-if (originalApplyToToken[SIMRAKI_APPLY_PATCH_MARKER]) return;
-const compatibleApplyToToken = function (token) {
-if (!isNikTokenTagsCompatibilityEnabled() || !token?.effects) {
-return originalApplyToToken.apply(this, arguments);
-}
-const background = token.effects.bg;
-if (!background) return originalApplyToToken.apply(this, arguments);
-const effectSprites = token.effects.children.filter((child) => {
-if (child === background || child === token.effects.overlay) return false;
-return (
-(!child[flags.IS_PROCESSED] && child instanceof PIXI.Sprite) ||
-child[flags.IS_CONTAINER]
-);
-});
-if (!effectSprites.length) return;
-const activeEffects = this._adapter?.getActiveEffects?.(token);
-if (!Array.isArray(activeEffects)) {
-return originalApplyToToken.apply(this, arguments);
-}
-const hasNikTags = effectSprites.some((sprite) =>
-isNikTokenTagEffect(activeEffects[sprite.zIndex])
-);
-if (!hasNikTags) return originalApplyToToken.apply(this, arguments);
-background.clear();
-const positions = computeEffectOrbit(token, effectSprites.length);
-if (!positions) return;
-for (let index = 0; index < effectSprites.length; index++) {
-let sprite = effectSprites[index];
-const effect = activeEffects[sprite.zIndex] ?? null;
-const isNikTag = isNikTokenTagEffect(effect);
-const position = positions.list[index];
-if (sprite instanceof PIXI.Sprite && !sprite[flags.IS_PROCESSED]) {
-sprite[flags.IS_PROCESSED] = true;
-const container = isNikTag
-? renderNikTagIconContainer(
-renderIconContainer,
-sprite,
-positions.gridScale,
-positions.iconSize
-)
-: renderIconContainer(sprite, positions.gridScale, positions.iconSize);
-token.effects.removeChild(sprite);
-token.effects.addChild(container);
-sprite = container;
-}
-sprite.position.set(position.x, position.y);
-sprite[flags.BG_PARAMS] = {
-gridScale: positions.gridScale,
-slotSize: positions.iconSize
-};
-if (isNikTag) {
-sprite[flags.EFFECT] = null;
-removeStatusCounterBadges(sprite, flags);
-} else {
-sprite[flags.EFFECT] = effect;
-drawStatusCounter(sprite, effect, positions.iconSize);
-}
-}
-token.effects.sortChildren();
-};
-compatibleApplyToToken[SIMRAKI_APPLY_PATCH_MARKER] = true;
-EffectManager.prototype.applyToToken = compatibleApplyToToken;
-console.log(
-`[${MODULE_ID}] Installed selective Simraki compatibility for Nik's Token Tags.`
-);
-refreshAllTokenEffects();
-} catch (error) {
-console.warn(
-`[${MODULE_ID}] Could not install Nik's Token Tags compatibility with Simraki's Radial Effects:`,
-error
-);
-}
-}
-function normalizeSimrakiIconContainer(container) {
-if (!container?.[SIMRAKI_FLAGS.IS_CONTAINER]) return false;
-let corrected = false;
-const outerScale = container.scale;
-if (outerScale) {
-const scaleX = Number(outerScale.x);
-const scaleY = Number(outerScale.y);
-if (
-Number.isFinite(scaleX) &&
-Number.isFinite(scaleY) &&
-(scaleX < 1 - SCALE_EPSILON || scaleY < 1 - SCALE_EPSILON)
-) {
-outerScale.set(1, 1);
-corrected = true;
-}
-}
-const slotSize = Number(container[SIMRAKI_FLAGS.BG_PARAMS]?.slotSize);
-if (!Number.isFinite(slotSize) || slotSize <= 0) return corrected;
-const effectSprite = container.children?.find(
-(child) => child instanceof PIXI.Sprite
-);
-if (!effectSprite?.texture || !effectSprite.scale) return corrected;
-const texture = effectSprite.texture.orig ?? effectSprite.texture;
-const textureWidth = Number(texture.width);
-const textureHeight = Number(texture.height);
-const largestTextureDimension = Math.max(textureWidth, textureHeight);
-if (!Number.isFinite(largestTextureDimension) || largestTextureDimension <= 0) {
-return corrected;
-}
-const expectedScale = slotSize / largestTextureDimension;
-const actualScaleX = Number(effectSprite.scale.x);
-const actualScaleY = Number(effectSprite.scale.y);
-if (
-!Number.isFinite(actualScaleX) ||
-!Number.isFinite(actualScaleY) ||
-Math.abs(actualScaleX - expectedScale) > SCALE_EPSILON ||
-Math.abs(actualScaleY - expectedScale) > SCALE_EPSILON
-) {
-effectSprite.scale.set(expectedScale, expectedScale);
-corrected = true;
-}
-return corrected;
-}
-function scheduleSimrakiScaleFix(token) {
-if (!token?.effects || typeof requestAnimationFrame !== "function") return;
-const previousFrame = pendingScaleFixes.get(token);
-if (previousFrame !== undefined) cancelAnimationFrame(previousFrame);
-const frame = requestAnimationFrame(() => {
-pendingScaleFixes.delete(token);
-if (!token?.effects || !game.modules.get(SIMRAKI_MODULE_ID)?.active) return;
-let corrected = false;
-for (const child of token.effects.children ?? []) {
-corrected = normalizeSimrakiIconContainer(child) || corrected;
-}
-if (corrected && !loggedScaleFixes.has(token)) {
-loggedScaleFixes.add(token);
-console.debug(
-`[${MODULE_ID}] Restored Simraki 3.x radial icon scale after token refresh (token ${token.id ?? "unknown"}).`
-);
-}
-});
-pendingScaleFixes.set(token, frame);
-}
-function installSimrakiRefreshScaleCompatibility() {
-if (!game.modules.get(SIMRAKI_MODULE_ID)?.active) return;
-if (typeof libWrapper === "undefined") {
-console.warn(
-`[${MODULE_ID}] Simraki's Radial Effects is active, but libWrapper is unavailable; refresh-scale compatibility was not installed.`
-);
-return;
-}
-libWrapper.register(
-MODULE_ID,
-"foundry.canvas.placeables.Token.prototype._refreshEffects",
-function (wrapped, ...args) {
-const result = wrapped(...args);
-scheduleSimrakiScaleFix(this);
-return result;
-},
-"WRAPPER"
-);
-console.log(
-`[${MODULE_ID}] Installed Simraki 3.x radial icon scale repair (independent of Status Icon Counters).`
-);
-}
-Hooks.once("init", () => {
-game.settings.register(MODULE_ID, NIKS_TOKEN_TAGS_COMPAT_SETTING, {
-name: "Nik's Token Tags Compatibility",
-hint:
-"When enabled, Status Icon Counters badges and Simraki interactions are suppressed on Nik's Token Tags. Only the selected Simraki icon and orbit settings affect those tags.",
-scope: "world",
-config: true,
-type: Boolean,
-default: true,
-onChange: refreshAllTokenEffects
-});
-console.log(`[${MODULE_ID}] Initialized`);
-});
-Hooks.once("ready", () => {
-installSimrakiRefreshScaleCompatibility();
-void installSimrakiNikTokenTagsCompatibility();
-if (!game.modules.get(IMAGE_CONTEXT_MODULE_ID)?.active) {
-console.log(
-`[${MODULE_ID}] Image Context is not active; compatibility listener was not installed.`
-);
-return;
-}
-const eventRoot = document.body;
-if (!eventRoot) {
-console.warn(`[${MODULE_ID}] Could not find document.body.`);
-return;
-}
-eventRoot.addEventListener("contextmenu", (event) => {
-const effectEntry = getActiveTokenEffectEntry(event.target);
-if (!effectEntry) return;
-event.preventDefault();
-event.stopImmediatePropagation();
-console.debug(
-`[${MODULE_ID}] Suppressed Image Context on Token HUD effect:`,
-effectEntry
-);
-});
-});
+  const settings = game.settings;
+  const originalGet = settings.get;
+  const defaultBackground = getSimrakiSettingDefault("effectBgColor", "#242731");
+  const defaultBorder = getSimrakiSettineÕ±Ð Ñ	½ÉÉ½±½È°ÌåÙ¤ì((ÍÑÑ¥¹Ì¹ÐôÕ¹Ñ¥½¸¡µ½Õ±%°ÍÑÑ¥¹-ä¤ì(¥¡µ½Õ±%ôôôM%5I-%}5=U1}%¤ì(¥¡ÍÑÑ¥¹-äôôôÑ	½±½È¤ÉÑÕÉ¸Õ±Ñ	­É½Õ¹ì(¥¡ÍÑÑ¥¹-äôôôÑ	½ÉÉ½±½È¤ÉÑÕÉ¸Õ±Ñ	½ÉÈì(ô((ÉÑÕÉ¸½É¥¥¹±Ð¹±°¡Ñ¡¥Ì°µ½Õ±%°ÍÑÑ¥¹-ä¤ì(ôì((ÑÉäì(ÉÑÕÉ¸É¹É%½¹½¹Ñ¥¹È¡Í½ÕÉMÁÉ¥Ñ°É¥M±°¥½¹M¥é¤ì(ô¥¹±±äì(ÍÑÑ¥¹Ì¹Ðô½É¥¥¹±Ðì(ô)ô()Õ¹Ñ¥½¸Éµ½ÙMÑÑÕÍ½Õ¹ÑÉ	Ì¡½¹Ñ¥¹È°±Ì¤ì(½È¡½¹ÍÐ¡¥±½l¸¸¸¡½¹Ñ¥¹È¹¡¥±É¸üümt¥t¤ì(¥ ¡¥±ü¹m±Ì¹MQQUM}=U9QI}QaQt¤½¹Ñ¥¹Õì(½¹Ñ¥¹È¹Éµ½Ù¡¥±¡¡¥±¤ì(¡¥±¹ÍÑÉ½äü¸ ¤ì(ô)ô((¼¨¨(¨ÁÁ±äM¥µÉ­¤Ì¹½Éµ°±å½ÕÐÑ¼±°ÑÌ°ÕÐÑÉÐ9¥¬Ì±ÑÑÈÑÌ(¨Ì¥ÍÁ±äµ½¹±äµÉ­ÉÌè(¨´M­¥ÀMÑÑÕÌ%½¸½Õ¹ÑÉÌÉ¹ÉÈ½ÈÑ¡ÍÑÌ¸(¨´á±ÕÑ¡´É½´M¥µÉ­¤¡½ÙÈ°±¥¬¹Ñ½½±Ñ¥À¡¹±¥¹¸(¨´-À½¹±äÑ¡ÉÅÕÍÑM¥µÉ­¤ÁÁÉ¹½±å½ÕÐÍÑÑ¥¹Ì¥¸Ð¸(¨¼)Íå¹Õ¹Ñ¥½¸¥¹ÍÑ±±M¥µÉ­¥9¥­Q½­¹QÍ½µÁÑ¥¥±¥Ñä ¤ì(¥ µ¹µ½Õ±Ì¹Ð¡M%5I-%}5=U1}%¤ü¹Ñ¥Ù¤ÉÑÕÉ¸ì(¥ µ¹µ½Õ±Ì¹Ð¡9%-M}Q=-9}QM}5=U1}%¤ü¹Ñ¥Ù¤ÉÑÕÉ¸ì((ÑÉäì(½¹ÍÐÑI½ÕÑô¡ÁÑ ¤ôø(½Õ¹Éä¹ÕÑ¥±Ì¹ÑI½ÕÑ¡µ½Õ±Ì¼íM%5I-%}5=U1}%ô¼íÁÑ¡õ¤ì((½¹ÍÐl(Ñ5¹É5½Õ±°(Ñ=É¥Ñ5½Õ±°(É¹É½¹Ñ¥¹É5½Õ±°(ÍÑÑÕÍ½Õ¹ÑÉ5½Õ±°(½¹¥5½Õ±(tôÝ¥ÐAÉ½µ¥Í¹±°¡l(¥µÁ½ÉÐ¡ÑI½ÕÑ ÍÉ¥ÁÑÌ½Ñ5¹È¹©Ì¤¤°(¥µÁ½ÉÐ¡ÑI½ÕÑ ÍÉ¥ÁÑÌ½Ñ=É¥Ð¹©Ì¤¤°(¥µÁ½ÉÐ¡ÑI½ÕÑ ÍÉ¥ÁÑÌ½É¹É%½¹½¹Ñ¥¹È¹©Ì¤¤°(¥µÁ½ÉÐ¡ÑI½ÕÑ ÍÉ¥ÁÑÌ½¥¹ÑÉÑ¥½¹Ì½ÍÑÑÕÍ%½¹½Õ¹ÑÉÌ¹©Ì¤¤°(¥µÁ½ÉÐ¡ÑI½ÕÑ ÍÉ¥ÁÑÌ½½¹¥¹©Ì¤¤(t¤ì((½¹ÍÐÑ5¹ÈôÑ5¹É5½Õ±¹Ñ5¹Èì(½¹ÍÐ½µÁÕÑÑ=É¥ÐôÑ=É¥Ñ5½Õ±¹½µÁÕÑÑ=É¥Ðì(½¹ÍÐÉ¹É%½¹½¹Ñ¥¹ÈôÉ¹É½¹Ñ¥¹É5½Õ±¹É¹É%½¹½¹Ñ¥¹Èì(½¹ÍÐÉÝMÑÑÕÍ½Õ¹ÑÈôÍÑÑÕÍ½Õ¹ÑÉ5½Õ±¹ÉÝMÑÑÕÍ½Õ¹ÑÈì(½¹ÍÐ±Ìô½¹¥5½Õ±¹1Lì((½¹ÍÐ½É¥¥¹±ÁÁ±åQ½Q½­¸ôÑ5¹Èü¹ÁÉ½Ñ½ÑåÁü¹ÁÁ±åQ½Q½­¸ì(¥ (ÑåÁ½½É¥¥¹±ÁÁ±åQ½Q½­¸ôôÕ¹Ñ¥½¸ñð(ÑåÁ½½µÁÕÑÑ=É¥ÐôôÕ¹Ñ¥½¸ñð(ÑåÁ½É¹É%½¹½¹Ñ¥¹ÈôôÕ¹Ñ¥½¸ñð(ÑåÁ½ÉÝMÑÑÕÍ½Õ¹ÑÈôôÕ¹Ñ¥½¸ñð(±Ì(¤ì(½¹Í½±¹ÝÉ¸ (lí5=U1}%õt½Õ±¹½Ð¥¹ÍÑ±°9¥¬ÌQ½­¸QÌ½µÁÑ¥¥±¥ÑäèM¥µÉ­¤ÌáÁÑÉ¹É¥¹A$ÝÌ¹½Ð½Õ¹¹(¤ì(ÉÑÕÉ¸ì(ô((¥¡½É¥¥¹±ÁÁ±åQ½Q½­¹mM%5I-%}AA1e}AQ!}5I-It¤ÉÑÕÉ¸ì((½¹ÍÐ½µÁÑ¥±ÁÁ±åQ½Q½­¸ôÕ¹Ñ¥½¸¡Ñ½­¸¤ì(¥ ¥Í9¥­Q½­¹QÍ½µÁÑ¥¥±¥Ñå¹± ¤ñðÑ½­¸ü¹ÑÌ¤ì(ÉÑÕÉ¸½É¥¥¹±ÁÁ±åQ½Q½­¸¹ÁÁ±ä¡Ñ¡¥Ì°ÉÕµ¹ÑÌ¤ì(ô((½¹ÍÐ­É½Õ¹ôÑ½­¸¹ÑÌ¹ì(¥ ­É½Õ¹¤ÉÑÕÉ¸½É¥¥¹±ÁÁ±åQ½Q½­¸¹ÁÁ±ä¡Ñ¡¥Ì°ÉÕµ¹ÑÌ¤ì((½¹ÍÐÑMÁÉ¥ÑÌôÑ½­¸¹ÑÌ¹¡¥±É¸¹¥±ÑÈ ¡¡¥±¤ôøì(¥¡¡¥±ôôô­É½Õ¹ñð¡¥±ôôôÑ½­¸¹ÑÌ¹½ÙÉ±ä¤ÉÑÕÉ¸±Íì(ÉÑÕÉ¸ ( ¡¥±m±Ì¹%M}AI=MMt¡¥±¥¹ÍÑ¹½A%a$¹MÁÉ¥Ñ¤ñð(¡¥±m±Ì¹%M}=9Q%9It(¤ì(ô¤ì((¥ ÑMÁÉ¥ÑÌ¹±¹Ñ ¤ÉÑÕÉ¸ì((½¹ÍÐÑ¥ÙÑÌôÑ¡¥Ì¹}ÁÑÈü¹ÑÑ¥ÙÑÌü¸¡Ñ½­¸¤ì(¥ ÉÉä¹¥ÍÉÉä¡Ñ¥ÙÑÌ¤¤ì(ÉÑÕÉ¸½É¥¥¹±ÁÁ±åQ½Q½­¸¹ÁÁ±ä¡Ñ¡¥Ì°ÉÕµ¹ÑÌ¤ì(ô((½¹ÍÐ¡Í9¥­QÌôÑMÁÉ¥ÑÌ¹Í½µ ¡ÍÁÉ¥Ñ¤ôø(¥Í9¥­Q½­¹QÐ¡Ñ¥ÙÑÍmÍÁÉ¥Ñ¹é%¹át¤(¤ì(¥ ¡Í9¥­QÌ¤ÉÑÕÉ¸½É¥¥¹±ÁÁ±åQ½Q½­¸¹ÁÁ±ä¡Ñ¡¥Ì°ÉÕµ¹ÑÌ¤ì((­É½Õ¹¹±È ¤ì((¼¼±°±å½ÕÐÙ±ÕÌÉ¡ÉÉ½¸Ñ¡±±½Ý±¥ÍÐè½É¥ÐÑÉ©Ñ½Éä°(¼¼ÍÁ¥¹°ÍÑÉÐ¹±°ÍÉ¥ÕÌ°ÉÙÉÍ¥ÉÑ¥½¸¹¥½¸Í¥é¸(½¹ÍÐÁ½Í¥Ñ¥½¹Ìô½µÁÕÑÑ=É¥Ð¡Ñ½­¸°ÑMÁÉ¥ÑÌ¹±¹Ñ ¤ì(¥ Á½Í¥Ñ¥½¹Ì¤ÉÑÕÉ¸ì((½È¡±Ð¥¹àôÀì¥¹àðÑMÁÉ¥ÑÌ¹±¹Ñ ì¥¹à¬¬¤ì(±ÐÍÁÉ¥ÑôÑMÁÉ¥ÑÍm¥¹átì(½¹ÍÐÐôÑ¥ÙÑÍmÍÁÉ¥Ñ¹é%¹átüü¹Õ±°ì(½¹ÍÐ¥Í9¥­Qô¥Í9¥­Q½­¹QÐ¡Ð¤ì(½¹ÍÐÁ½Í¥Ñ¥½¸ôÁ½Í¥Ñ¥½¹Ì¹±¥ÍÑm¥¹átì((¥¡ÍÁÉ¥Ñ¥¹ÍÑ¹½A%a$¹MÁÉ¥ÑÍÁÉ¥Ñm±Ì¹%M}AI=MMt¤ì(ÍÁÉ¥Ñm±Ì¹%M}AI=MMtôÑÉÕì(½¹ÍÐ½¹Ñ¥¹Èô¥Í9¥­Q(üÉ¹É9¥­Q%½¹½¹Ñ¥¹È (É¹É%½¹½¹Ñ¥¹È°(ÍÁÉ¥Ñ°(Á½Í¥Ñ¥½¹Ì¹É¥M±°(Á½Í¥Ñ¥½¹Ì¹¥½¹M¥é(¤(èÉ¹É%½¹½¹Ñ¥¹È¡ÍÁÉ¥Ñ°Á½Í¥Ñ¥½¹Ì¹É¥M±°Á½Í¥Ñ¥½¹Ì¹¥½¹M¥é¤ì((Ñ½­¸¹ÑÌ¹Éµ½Ù¡¥±¡ÍÁÉ¥Ñ¤ì(Ñ½­¸¹ÑÌ¹¡¥±¡½¹Ñ¥¹È¤ì(ÍÁÉ¥Ñô½¹Ñ¥¹Èì(ô((ÍÁÉ¥Ñ¹Á½Í¥Ñ¥½¸¹ÍÐ¡Á½Í¥Ñ¥½¸¹à°Á½Í¥Ñ¥½¸¹ä¤ì(ÍÁÉ¥Ñm±Ì¹	}AI5Mtôì(É¥M±èÁ½Í¥Ñ¥½¹Ì¹É¥M±°(Í±½ÑM¥éèÁ½Í¥Ñ¥½¹Ì¹¥½¹M¥é(ôì((¥¡¥Í9¥­Q¤ì(¼¼M¥µÉ­¤Ì%¹ÑÉÑ¥½¹!¹±È¥¹½ÉÌÍÁÉ¥ÑÌÝ¥Ñ¡½ÕÐ¸Ð°(¼¼Ý¡¥ ±Í¼ÁÉÙ¹ÑÌÑ¡½ÙÈ¹¥µÑ¥½¸°Ñ½½±Ñ¥ÁÌ¹±¥¬Ñ¥½¹Ì¸(ÍÁÉ¥Ñm±Ì¹Qtô¹Õ±°ì(Éµ½ÙMÑÑÕÍ½Õ¹ÑÉ	Ì¡ÍÁÉ¥Ñ°±Ì¤ì(ô±Íì(ÍÁÉ¥Ñm±Ì¹QtôÐì(ÉÝMÑÑÕÍ½Õ¹ÑÈ¡ÍÁÉ¥Ñ°Ð°Á½Í¥Ñ¥½¹Ì¹¥½¹M¥é¤ì(ô(ô((Ñ½­¸¹ÑÌ¹Í½ÉÑ¡¥±É¸ ¤ì(ôì((½µÁÑ¥±ÁÁ±åQ½Q½­¹mM%5I-%}AA1e}AQ!}5I-ItôÑÉÕì(Ñ5¹È¹ÁÉ½Ñ½ÑåÁ¹ÁÁ±åQ½Q½­¸ô½µÁÑ¥±ÁÁ±åQ½Q½­¸ì((½¹Í½±¹±½ (lí5=U1}%õt%¹ÍÑ±±Í±Ñ¥ÙM¥µÉ­¤½µÁÑ¥¥±¥Ñä½È9¥¬ÌQ½­¸QÌ¹(¤ì(ÉÉÍ¡±±Q½­¹ÑÌ ¤ì(ôÑ ¡ÉÉ½È¤ì(½¹Í½±¹ÝÉ¸ (lí5=U1}%õt½Õ±¹½Ð¥¹ÍÑ±°9¥¬ÌQ½­¸QÌ½µÁÑ¥¥±¥ÑäÝ¥Ñ M¥µÉ­¤ÌI¥°ÑÌé°(ÉÉ½È(¤ì(ô)ô((¼¨¨(¨IÁ¥ÈM¥µÉ­¤Ì¹àÐ½¹Ñ¥¹ÈÝ¥Ñ¡½ÕÐ¡¹¥¹¥ÑÌ½¹¥ÕÉÍ¥é¸(¨(¨Q¡½ÕÑÈA%a$¹½¹Ñ¥¹È¹½Éµ±±äÍÑåÌÐÍ±ÄèÄ¸M¥µÉ­¤Ì¡½ÙÈ(¨¹¥µÑ¥½¸µä¹±É¥Ð°Í¼½¹±äÉ¥Ð±½ÜÄ¥Ì½ÉÉÑ¸Q¡¥¹¹È(¨ÍÁÉ¥ÑÌÍÍ±¥ÌÉ¥ÙÉ½´M¥µÉ­¤ÌÍÑ½ÉÍ±½ÑM¥é¹Ñ¡Í½ÕÉ(¨ÑáÑÕÉÌ½É¥¥¹°¥µ¹Í¥½¹Ì½¸ÙÉäÑ½­¸µÑÌÉÉÍ ¸(¨¼)Õ¹Ñ¥½¸¹½Éµ±¥éM¥µÉ­¥%½¹½¹Ñ¥¹È¡½¹Ñ¥¹È¤ì(¥ ½¹Ñ¥¹Èü¹mM%5I-%}1L¹%M}=9Q%9It¤ÉÑÕÉ¸±Íì((±Ð½ÉÉÑô±Íì((½¹ÍÐ½ÕÑÉM±ô½¹Ñ¥¹È¹Í±ì(¥¡½ÕÑÉM±¤ì(½¹ÍÐÍ±`ô9ÕµÈ¡½ÕÑÉM±¹à¤ì(½¹ÍÐÍ±dô9ÕµÈ¡½ÕÑÉM±¹ä¤ì((¥ (9ÕµÈ¹¥Í¥¹¥Ñ¡Í±`¤(9ÕµÈ¹¥Í¥¹¥Ñ¡Í±d¤(¡Í±`ðÄ´M1}AM%1=8ñðÍ±dðÄ´M1}AM%1=8¤(¤ì(½ÕÑÉM±¹ÍÐ Ä°Ä¤ì(½ÉÉÑôÑÉÕì(ô(ô((½¹ÍÐÍ±½ÑM¥éô9ÕµÈ¡½¹Ñ¥¹ÉmM%5I-%}1L¹	}AI5Mtü¹Í±½ÑM¥é¤ì(¥ 9ÕµÈ¹¥Í¥¹¥Ñ¡Í±½ÑM¥é¤ñðÍ±½ÑM¥éðôÀ¤ÉÑÕÉ¸½ÉÉÑì((½¹ÍÐÑMÁÉ¥Ñô½¹Ñ¥¹È¹¡¥±É¸ü¹¥¹ (¡¡¥±¤ôø¡¥±¥¹ÍÑ¹½A%a$¹MÁÉ¥Ñ(¤ì(¥ ÑMÁÉ¥Ñü¹ÑáÑÕÉñðÑMÁÉ¥Ñ¹Í±¤ÉÑÕÉ¸½ÉÉÑì((½¹ÍÐÑáÑÕÉôÑMÁÉ¥Ñ¹ÑáÑÕÉ¹½É¥üüÑMÁÉ¥Ñ¹ÑáÑÕÉì(½¹ÍÐÑáÑÕÉ]¥Ñ ô9ÕµÈ¡ÑáÑÕÉ¹Ý¥Ñ ¤ì(½¹ÍÐÑáÑÕÉ!¥¡Ðô9ÕµÈ¡ÑáÑÕÉ¹¡¥¡Ð¤ì(½¹ÍÐ±ÉÍÑQáÑÕÉ¥µ¹Í¥½¸ô5Ñ ¹µà¡ÑáÑÕÉ]¥Ñ °ÑáÑÕÉ!¥¡Ð¤ì((¥ 9ÕµÈ¹¥Í¥¹¥Ñ¡±ÉÍÑQáÑÕÉ¥µ¹Í¥½¸¤ñð±ÉÍÑQáÑÕÉ¥µ¹Í¥½¸ðôÀ¤ì(ÉÑÕÉ¸½ÉÉÑì(ô((½¹ÍÐáÁÑM±ôÍ±½ÑM¥é¼±ÉÍÑQáÑÕÉ¥µ¹Í¥½¸ì(½¹ÍÐÑÕ±M±`ô9ÕµÈ¡ÑMÁÉ¥Ñ¹Í±¹à¤ì(½¹ÍÐÑÕ±M±dô9ÕµÈ¡ÑMÁÉ¥Ñ¹Í±¹ä¤ì((¥ (9ÕµÈ¹¥Í¥¹¥Ñ¡ÑÕ±M±`¤ñð(9ÕµÈ¹¥Í¥¹¥Ñ¡ÑÕ±M±d¤ñð(5Ñ ¹Ì¡ÑÕ±M±`´áÁÑM±¤øM1}AM%1=8ñð(5Ñ ¹Ì¡ÑÕ±M±d´áÁÑM±¤øM1}AM%1=8(¤ì(ÑMÁÉ¥Ñ¹Í±¹ÍÐ¡áÁÑM±°áÁÑM±¤ì(½ÉÉÑôÑÉÕì(ô((ÉÑÕÉ¸½ÉÉÑì)ô((¼¨¨(¨½±ÍÉÁÑÉÉÍ¡Ì¹ÉÁ¥ÈÑÈÑ¡Íå¹¡É½¹½ÕÌ(¨}ÉÉÍ¡ÑÌÝÉÁÁÈ¡¥¸¡Ì½µÁ±Ñ¸Q¡¥Ì¹ÍÕÉÌM¥µÉ­¤Ì½Ý¸(¨ÁÁ±åQ½Q½­¸Ý½É¬¡ÌÉÕ¸½ÉÝ¹½Éµ±¥éÑ¡¥ÍÁ±ä½©ÑÌ¸(¨¼)Õ¹Ñ¥½¸Í¡Õ±M¥µÉ­¥M±¥à¡Ñ½­¸¤ì(¥ Ñ½­¸ü¹ÑÌñðÑåÁ½ÉÅÕÍÑ¹¥µÑ¥½¹ÉµôôÕ¹Ñ¥½¸¤ÉÑÕÉ¸ì((½¹ÍÐÁÉÙ¥½ÕÍÉµôÁ¹¥¹M±¥áÌ¹Ð¡Ñ½­¸¤ì(¥¡ÁÉÙ¥½ÕÍÉµôôÕ¹¥¹¤¹±¹¥µÑ¥½¹Éµ¡ÁÉÙ¥½ÕÍÉµ¤ì((½¹ÍÐÉµôÉÅÕÍÑ¹¥µÑ¥½¹Éµ  ¤ôøì(Á¹¥¹M±¥áÌ¹±Ñ¡Ñ½­¸¤ì((¥ Ñ½­¸ü¹ÑÌñðµ¹µ½Õ±Ì¹Ð¡M%5I-%}5=U1}%¤ü¹Ñ¥Ù¤ÉÑÕÉ¸ì((±Ð½ÉÉÑô±Íì(½È¡½¹ÍÐ¡¥±½Ñ½­¸¹ÑÌ¹¡¥±É¸üümt¤ì(½ÉÉÑô¹½Éµ±¥éM¥µÉ­¥%½¹½¹Ñ¥¹È¡¡¥±¤ñð½ÉÉÑì(ô((¥¡½ÉÉÑ±½M±¥áÌ¹¡Ì¡Ñ½­¸¤¤ì(±½M±¥áÌ¹¡Ñ½­¸¤ì(½¹Í½±¹Õ (lí5=U1}%õtIÍÑ½ÉM¥µÉ­¤Ì¹àÉ¥°¥½¸Í±ÑÈÑ½­¸ÉÉÍ ¡Ñ½­¸íÑ½­¸¹¥üüÕ¹­¹½Ý¸ô¤¹(¤ì(ô(ô¤ì((Á¹¥¹M±¥áÌ¹ÍÐ¡Ñ½­¸°Éµ¤ì)ô()Õ¹Ñ¥½¸¥¹ÍÑ±±M¥µÉ­¥IÉÍ¡M±½µÁÑ¥¥±¥Ñä ¤ì(¥ µ¹µ½Õ±Ì¹Ð¡M%5I-%}5=U1}%¤ü¹Ñ¥Ù¤ÉÑÕÉ¸ì((¥¡ÑåÁ½±¥]ÉÁÁÈôôôÕ¹¥¹¤ì(½¹Í½±¹ÝÉ¸ (lí5=U1}%õtM¥µÉ­¤ÌI¥°ÑÌ¥ÌÑ¥Ù°ÕÐ±¥]ÉÁÁÈ¥ÌÕ¹Ù¥±±ìÉÉÍ µÍ±½µÁÑ¥¥±¥ÑäÝÌ¹½Ð¥¹ÍÑ±±¹(¤ì(ÉÑÕÉ¸ì(ô((±¥]ÉÁÁÈ¹É¥ÍÑÈ (5=U1}%°(½Õ¹Éä¹¹ÙÌ¹Á±±Ì¹Q½­¸¹ÁÉ½Ñ½ÑåÁ¹}ÉÉÍ¡ÑÌ°(Õ¹Ñ¥½¸¡ÝÉÁÁ°¸¸¹ÉÌ¤ì(½¹ÍÐÉÍÕ±ÐôÝÉÁÁ ¸¸¹ÉÌ¤ì(Í¡Õ±M¥µÉ­¥M±¥à¡Ñ¡¥Ì¤ì(ÉÑÕÉ¸ÉÍÕ±Ðì(ô°(]IAAH(¤ì((½¹Í½±¹±½ (lí5=U1}%õt%¹ÍÑ±±M¥µÉ­¤Ì¹àÉ¥°¥½¸Í±ÉÁ¥È¡¥¹Á¹¹Ð½MÑÑÕÌ%½¸½Õ¹ÑÉÌ¤¹(¤ì)ô()!½½­Ì¹½¹ ¥¹¥Ð° ¤ôøì(µ¹ÍÑÑ¥¹Ì¹É¥ÍÑÈ¡5=U1}%°9%-M}Q=-9}QM}=5AQ}MQQ%9°ì(¹µè9¥¬ÌQ½­¸QÌ½µÁÑ¥¥±¥Ñä°(¡¥¹Ðè(]¡¸¹±°MÑÑÕÌ%½¸½Õ¹ÑÉÌÌ¹M¥µÉ­¤¥¹ÑÉÑ¥½¹ÌÉÍÕÁÁÉÍÍ½¸9¥¬ÌQ½­¸QÌ¸=¹±äÑ¡Í±ÑM¥µÉ­¤¥½¸¹½É¥ÐÍÑÑ¥¹ÌÐÑ¡½ÍÑÌ¸°(Í½ÁèÝ½É±°(½¹¥èÑÉÕ°(ÑåÁè	½½±¸°(Õ±ÐèÑÉÕ°(½¹¡¹èÉÉÍ¡±±Q½­¹ÑÌ(ô¤ì((½¹Í½±¹±½¡lí5=U1}%õt%¹¥Ñ¥±¥é¤ì)ô¤ì()!½½­Ì¹½¹ Éä° ¤ôøì(¥¹ÍÑ±±M¥µÉ­¥IÉÍ¡M±½µÁÑ¥¥±¥Ñä ¤ì(Ù½¥¥¹ÍÑ±±M¥µÉ­¥9¥­Q½­¹QÍ½µÁÑ¥¥±¥Ñä ¤ì((¥ µ¹µ½Õ±Ì¹Ð¡%5}=9QaQ}5=U1}%¤ü¹Ñ¥Ù¤ì(½¹Í½±¹±½ (lí5=U1}%õt%µ½¹ÑáÐ¥Ì¹½ÐÑ¥Ùì½µÁÑ¥¥±¥Ñä±¥ÍÑ¹ÈÝÌ¹½Ð¥¹ÍÑ±±¹(¤ì(ÉÑÕÉ¸ì(ô((½¹ÍÐÙ¹ÑI½½Ðô½Õµ¹Ð¹½äì(¥ Ù¹ÑI½½Ð¤ì(½¹Í½±¹ÝÉ¸¡lí5=U1}%õt½Õ±¹½Ð¥¹½Õµ¹Ð¹½ä¹¤ì(ÉÑÕÉ¸ì(ô((Ù¹ÑI½½Ð¹Ù¹Ñ1¥ÍÑ¹È ½¹ÑáÑµ¹Ô°¡Ù¹Ð¤ôøì(½¹ÍÐÑ¹ÑÉäôÑÑ¥ÙQ½­¹Ñ¹ÑÉä¡Ù¹Ð¹ÑÉÐ¤ì(¥ Ñ¹ÑÉä¤ÉÑÕÉ¸ì((Ù¹Ð¹ÁÉÙ¹ÑÕ±Ð ¤ì(Ù¹Ð¹ÍÑ½Á%µµ¥ÑAÉ½ÁÑ¥½¸ ¤ì((½¹Í½±¹Õ (lí5=U1}%õtMÕÁÁÉÍÍ%µ½¹ÑáÐ½¸Q½­¸!UÐé°(Ñ¹ÑÉä(¤ì(ô¤ì)ô¤ì
