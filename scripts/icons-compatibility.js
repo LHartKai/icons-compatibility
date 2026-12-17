@@ -152,6 +152,25 @@ function installNikTokenTagDurationCompatibility() {
     setPermanentNikTagDurationOnUpdate(changes);
   });
 
+  // A post-create guard also covers other modules that add duration defaults
+  // later in the pre-create hook chain.
+  Hooks.on("createActiveEffect", (effect) => {
+    if (!isNikTokenTagsCompatibilityEnabled()) return;
+    if (!isNikTokenTagEffect(effect)) return;
+
+    const duration = effect.duration ?? {};
+    const durationFields = ["startTime", "seconds", "combat", "rounds", "turns"];
+    const hasDuration = durationFields.some(
+      (key) => duration[key] !== null && duration[key] !== undefined
+    );
+    if (hasDuration) {
+      void effect.update(
+        { duration: { ...PERMANENT_NIK_TAG_DURATION } },
+        { animate: false }
+      );
+    }
+  });
+
   void normalizeExistingNikTagDurations();
   console.log(
     `[${MODULE_ID}] Nik token tag duration is controlled by Nik and remains permanent until the tag is removed.`
