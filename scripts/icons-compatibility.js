@@ -1,6 +1,7 @@
 const MODULE_ID = "icons-compatibility";
 const IMAGE_CONTEXT_MODULE_ID = "image-context";
 const SIMRAKI_MODULE_ID = "simraki-radial-effects";
+const STATUS_COUNTER_MODULE_ID = "statuscounter";
 const NIKS_TOKEN_TAGS_MODULE_ID = "niks-token-tags";
 const NIKS_TOKEN_TAGS_COMPAT_SETTING = "niksTokenTagsCompatibility";
 const SIMRAKI_APPLY_PATCH_MARKER = Symbol.for(
@@ -293,6 +294,59 @@ console.log(
 `[${MODULE_ID}] Installed Simraki 3.x radial icon scale repair (independent of Status Icon Counters).`
 );
 }
+/**
+ * Status Icon Counters adds PIXI.Text badges to Simraki's effect containers.
+ * When both modules are active, remove only Simraki's named hover-scale
+ * keyframes while retaining alpha keyframes. This prevents the badge/icon
+ * composition from temporarily zooming without changing its layout or values.
+ */
+function installSimrakiStatusCounterCompatibility() {
+  const simrakiActive = game.modules.get(SIMRAKI_MODULE_ID)?.active;
+  const countersActive = game.modules.get(STATUS_COUNTER_MODULE_ID)?.active;
+
+  if (!simrakiActive || !countersActive) return;
+
+  if (typeof libWrapper === "undefined") {
+    console.warn(
+      `[${MODULE_ID}] Simraki's Radial Effects + Status Icon Counters are active, but libWrapper is unavailable; hover-scale compatibility was not installed.`
+    );
+    return;
+  }
+
+  libWrapper.register(
+    MODULE_ID,
+    "foundry.canvas.animation.CanvasAnimation.animate",
+    function (wrapped, keyframes, options = {}) {
+      const isSimrakiHoverAnimation =
+        options?.name?.description === "sre-effect-hover";
+
+      if (!isSimrakiHoverAnimation || !Array.isArray(keyframes)) {
+        return wrapped(keyframes, options);
+      }
+
+      const scaleKeyframe = keyframes.find(
+        (keyframe) =>
+          (keyframe?.attribute === "x" || keyframe?.attribute === "y") &&
+          typeof keyframe?.parent?.set === "function"
+      );
+      scaleKeyframe?.parent?.set(1, 1);
+
+      // Keep the configured hover opacity; suppress only temporary zoom.
+      const stableKeyframes = keyframes.filter(
+        (keyframe) =>
+          keyframe?.attribute !== "x" && keyframe?.attribute !== "y"
+      );
+
+      return wrapped(stableKeyframes, options);
+    },
+    "WRAPPER"
+  );
+
+  console.log(
+    `[${MODULE_ID}] Installed stable-size compatibility for Simraki's Radial Effects + Status Icon Counters.`
+  );
+}
+
 Hooks.once("init", () => {
 game.settings.register(MODULE_ID, NIKS_TOKEN_TAGS_COMPAT_SETTING, {
 name: "Nik's Token Tags Compatibility",
@@ -307,6 +361,7 @@ onChange: refreshAllTokenEffects
 console.log(`[${MODULE_ID}] Initialized`);
 });
 Hooks.once("ready", () => {
+installSimrakiStatusCounterCompatibility();
 installSimrakiRefreshScaleCompatibility();
 void installSimrakiNikTokenTagsCompatibility();
 if (!game.modules.get(IMAGE_CONTEXT_MODULE_ID)?.active) {
