@@ -66,29 +66,132 @@ token._refreshEffects?.();
 token.renderFlags?.set({ redrawEffects: true });
 }
 }
-function getSimrakiSettingDefault(settingKey, fallback) {
-const setting = game.settings.settings?.get?.(
-`${SIMRAKI_MODULE_ID}.${settingKey}`
-);
-return setting?.default ?? fallback;
+/**
+ * Build the same shape used by Simraki as a clipping mask, without drawing
+ * Simraki's background or border. The Nik icon artwork remains the visible tag.
+ */
+function getNikTagMaskShape(shape, size, effectShapes) {
+  const radius = size / 2;
+
+  if (shape === effectShapes.ROUNDED_SQUARE) {
+    return new PIXI.RoundedRectangle(-radius, -radius, size, size, size * 0.2);
+  }
+
+  if (shape === effectShapes.HEXAGON || shape === effectShapes.FLAT_HEXAGON) {
+    const points = [];
+    const isFlat = shape === effectShapes.FLAT_HEXAGON;
+    for (let index = 0; index < 6; index++) {
+      let angle = (Math.PI / 3) * index;
+      if (!isFlat) angle += Math.PI / 6;
+      points.push(Math.cos(angle) * radius, Math.sin(angle) * radius);
+    }
+    return new PIXI.Polygon(points);
+  }
+
+  if (shape === effectShapes.TRIANGLE) {
+    const corner = Math.cos(Math.PI / 6);
+    return new PIXI.Polygon([
+      0, radius,
+      corner * radius, -radius * 0.5,
+      -corner * radius, -radius * 0.5
+    ]);
+  }
+
+  return new PIXI.Circle(0, 0, radius);
 }
-function renderNikTagIconContainer(renderIconContainer, sourceSprite, gridScale, iconSize) {
-const settings = game.settings;
-const originalGet = settings.get;
-const defaultBackground = getSimrakiSettingDefault("effectBgColor", "#242731");
-const defaultBorder = getSimrakiSettingDefault("effectBorderColor", "#b39d6b");
-settings.get = function (moduleId, settingKey) {
-if (moduleId === SIMRAKI_MODULE_ID) {
-if (settingKey === "effectBgColor") return defaultBackground;
-if (settingKey === "effectBorderColor") return defaultBorder;
+
+/**
+ * Remove any previous Simraki frame and prepare only Nik's source icon.
+ * Icon shape remains available as a clip mask; no Simraki background,
+ * outline, border, or decorative frame is drawn around the tag.
+ */
+function normalizeNikTagIconContainer(container, iconSize, getSetting, settingKeys, effectShapes, flags) {
+  const iconSprite = container.children?.find((child) => child instanceof PIXI.Sprite);
+  if (!iconSprite?.texture) return false;
+
+  // Remove the mask created by Simraki on the previous version of this patch,
+  // then remove every nested decoration before applying the clean mask.
+  const oldMask = iconSprite.mask;
+  iconSprite.mask = null;
+  for (const child of [...(iconSprite.children ?? [])]) {
+    iconSprite.removeChild(child);
+    child.destroy?.({ children: true });
+  }
+  if (oldMask && !oldMask.destroyed) oldMask.destroy?.({ children: true });
+
+  for (const child of [...(container.children ?? [])]) {
+    if (child === iconSprite) continue;
+    container.removeChild(child);
+    child.destroy?.({ children: true });
+  }
+
+  const texture = iconSprite.texture.orig ?? iconSprite.texture;
+  const textureWidth = Number(texture.width) || iconSize;
+  const textureHeight = Number(texture.height) || iconSize;
+  const largestTextureDimension = Math.max(textureWidth, textureHeight);
+  if (!Number.isFinite(largestTextureDimension) || largestTextureDimension <= 0) {
+    return false;
+  }
+
+  const iconScale = iconSize / largestTextureDimension;
+  iconSprite.scale.set(iconScale, iconScale);
+  iconSprite.anchor.set(0.5);
+  iconSprite.position.set(0, 0);
+
+  const maskSize = 1.1 * Math.min(textureWidth, textureHeight);
+  const mask = new PIXI.Graphics();
+  mask.beginFill(0xffffff);
+  mask.drawShape(
+    getNikTagMaskShape(getSetting(settingKeys.EFFECT_SHAPE), maskSize, effectShapes)
+  );
+  mask.endFill();
+  iconSprite.addChild(mask);
+  iconSprite.mask = mask;
+
+  container.scale.set(1, 1);
+  container.alpha = getSetting(settingKeys.EFFECT_OPACITY);
+  container[flags.IS_CONTAINER] = true;
+  container[NIK_TAG_CONTAINER_MARKER] = true;
+  return true;
 }
-return originalGet.call(this, moduleId, settingKey);
-};
-try {
-return renderIconContainer(sourceSprite, gridScale, iconSize);
-} finally {
-settings.get = originalGet;
+
+function createNikTagIconContainer(sourceSprite, iconSize, getSetting, settingKeys, effectShapes, flags) {
+  const container = new PIXI.Container();
+  container.zIndex = sourceSprite.zIndex;
+  container.addChild(sourceSprite);
+  normalizeNikTagIconContainer(container, iconSize, getSetting, settingKeys, effectShapes, flags);
+  return container;
 }
+
+/**
+ * When the world compatibility switch is disabled, return a clean Nik
+ * container to Simraki's regular renderer so the original frame/counter
+ * behavior is restored rather than leaving a previously stripped icon bare.
+ */
+function restoreNikTagContainers(token, renderIconContainer, flags) {
+  for (const container of [...(token?.effects?.children ?? [])]) {
+    if (!container?.[NIK_TAG_CONTAINER_MARKER]) continue;
+
+    const iconSprite = container.children?.find((child) => child instanceof PIXI.Sprite);
+    const params = container[flags.BG_PARAMS];
+    if (!iconSprite || !params) continue;
+
+    const position = { x: container.position.x, y: container.position.y };
+    const gridScale = Number(params.gridScale) || 1;
+    const slotSize = Number(params.slotSize) || iconSprite.width;
+
+    container.removeChild(iconSprite);
+    const restored = renderIconContainer(iconSprite, gridScale, slotSize);
+    restored.position.set(position.x, position.y);
+    restored.zIndex = container.zIndex;
+    restored[flags.BG_PARAMS] = { ...params };
+
+    token.effects.removeChild(container);
+    token.effects.addChild(restored);
+    container.destroy?.({ children: true });
+  }
+
+  token?.effects?.sortChildren?.();
 }
 function removeStatusCounterBadges(container, flags) {
 for (const child of [...(container.children ?? [])]) {
@@ -108,25 +211,33 @@ effectManagerModule,
 effectOrbitModule,
 renderContainerModule,
 statusCounterModule,
-configModule
+configModule,
+  settingsModule
 ] = await Promise.all([
 import(getRoute("scripts/effectManager.js")),
 import(getRoute("scripts/effectOrbit.js")),
 import(getRoute("scripts/renderIconContainer.js")),
 import(getRoute("scripts/integrations/statusIconCounters.js")),
-import(getRoute("scripts/config.js"))
+import(getRoute("scripts/config.js")),
+      import(getRoute("scripts/settings.js"))
 ]);
 const EffectManager = effectManagerModule.EffectManager;
 const computeEffectOrbit = effectOrbitModule.computeEffectOrbit;
 const renderIconContainer = renderContainerModule.renderIconContainer;
 const drawStatusCounter = statusCounterModule.drawStatusCounter;
 const flags = configModule.FLAGS;
+const getSetting = settingsModule.getSetting;
+const settingKeys = configModule.SETTING;
+const effectShapes = configModule.EFFECT_SHAPES;
 const originalApplyToToken = EffectManager?.prototype?.applyToToken;
 if (
 typeof originalApplyToToken !== "function" ||
 typeof computeEffectOrbit !== "function" ||
 typeof renderIconContainer !== "function" ||
 typeof drawStatusCounter !== "function" ||
+typeof getSetting !== "function" ||
+!settingKeys ||
+!effectShapes ||
 !flags
 ) {
 console.warn(
@@ -136,7 +247,11 @@ return;
 }
 if (originalApplyToToken[SIMRAKI_APPLY_PATCH_MARKER]) return;
 const compatibleApplyToToken = function (token) {
-if (!isNikTokenTagsCompatibilityEnabled() || !token?.effects) {
+if (!token?.effects) {
+return originalApplyToToken.apply(this, arguments);
+}
+if (!isNikTokenTagsCompatibilityEnabled()) {
+restoreNikTagContainers(token, renderIconContainer, flags);
 return originalApplyToToken.apply(this, arguments);
 }
 const background = token.effects.bg;
@@ -168,16 +283,27 @@ const position = positions.list[index];
 if (sprite instanceof PIXI.Sprite && !sprite[flags.IS_PROCESSED]) {
 sprite[flags.IS_PROCESSED] = true;
 const container = isNikTag
-? renderNikTagIconContainer(
-renderIconContainer,
+? createNikTagIconContainer(
 sprite,
-positions.gridScale,
-positions.iconSize
+positions.iconSize,
+getSetting,
+settingKeys,
+effectShapes,
+flags
 )
 : renderIconContainer(sprite, positions.gridScale, positions.iconSize);
 token.effects.removeChild(sprite);
 token.effects.addChild(container);
 sprite = container;
+} else if (isNikTag && sprite[flags.IS_CONTAINER]) {
+normalizeNikTagIconContainer(
+sprite,
+positions.iconSize,
+getSetting,
+settingKeys,
+effectShapes,
+flags
+);
 }
 sprite.position.set(position.x, position.y);
 sprite[flags.BG_PARAMS] = {
