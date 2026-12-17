@@ -27,7 +27,13 @@ Icons Compatibility adds a narrowly-scoped wrapper around Foundry v14's `Token._
 - Coalesces repeated refreshes for the same token within one animation frame.
 - Runs only when Simraki's Radial Effects is active.
 
-This compatibility targets Simraki's current 3.x container structure and does **not** require Status Icon Counters. It does not disable hover animation or change the configured icon size multiplier, hexagon geometry, orbit layout, or counter values for ordinary effects.
+This compatibility targets Simraki's current 3.x container structure and does **not** require Status Icon Counters. Its scale repair does not change the configured icon size multiplier, hexagon geometry, orbit layout, or counter values for ordinary effects. When Status Icon Counters is also active, a separate compatibility wrapper suppresses only Simraki's named hover-scale animation while preserving its opacity animation.
+
+### Simraki's Radial Effects + Status Icon Counters
+
+When Simraki's Radial Effects and Status Icon Counters (`statuscounter`) are both active, Icons Compatibility filters only Simraki's named `sre-effect-hover` animation. It removes the temporary X/Y scale keyframes while preserving the alpha keyframes, so configured hover opacity remains available without zooming the icon-and-counter composition.
+
+This is independent of the Nik's Token Tags setting below and does not change counter values or orbit placement.
 
 ### Nik's Token Tags + Status Icon Counters + Simraki
 
