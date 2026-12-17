@@ -6,6 +6,7 @@ const NIKS_TOKEN_TAGS_COMPAT_SETTING = "niksTokenTagsCompatibility";
 const SIMRAKI_APPLY_PATCH_MARKER = Symbol.for(
 "icons-compatibility.niks-token-tags.applyToToken"
 );
+const NIK_TAG_CONTAINER_MARKER = Symbol.for("icons-compatibility.niks-token-tags.container");
 const SIMRAKI_FLAGS = {
 IS_CONTAINER: "SRE_IsContainer",
 IS_PROCESSED: "SRE_IsProcessed",
@@ -61,6 +62,7 @@ return true;
 function refreshAllTokenEffects() {
 for (const token of canvas?.tokens?.placeables ?? []) {
 token._refreshEffects?.();
+token.renderFlags?.set({ redrawEffects: true });
 }
 }
 function getSimrakiSettingDefault(settingKey, fallback) {
@@ -182,6 +184,7 @@ gridScale: positions.gridScale,
 slotSize: positions.iconSize
 };
 if (isNikTag) {
+sprite[NIK_TAG_CONTAINER_MARKER] = true;
 sprite[flags.EFFECT] = null;
 removeStatusCounterBadges(sprite, flags);
 } else {
@@ -206,6 +209,7 @@ error
 }
 function normalizeSimrakiIconContainer(container) {
 if (!container?.[SIMRAKI_FLAGS.IS_CONTAINER]) return false;
+if (container[NIK_TAG_CONTAINER_MARKER] && isNikTokenTagsCompatibilityEnabled()) return false;
 let corrected = false;
 const outerScale = container.scale;
 if (outerScale) {
