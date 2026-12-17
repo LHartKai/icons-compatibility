@@ -1,6 +1,6 @@
 # Icons Compatibility
 
-A small Foundry VTT v14 compatibility module for Image Context and Simraki's Radial Effects.
+A small Foundry VTT v14 compatibility module for Image Context, Simraki's Radial Effects, and Nik's Token Tags.
 
 ## Purpose
 
@@ -27,7 +27,32 @@ Icons Compatibility adds a narrowly-scoped wrapper around Foundry v14's `Token._
 - Coalesces repeated refreshes for the same token within one animation frame.
 - Runs only when Simraki's Radial Effects is active.
 
-This compatibility targets Simraki's current 3.x container structure and does **not** require Status Icon Counters. It does not disable hover animation or change the configured icon size multiplier, hexagon geometry, orbit layout, or counter values.
+This compatibility targets Simraki's current 3.x container structure and does **not** require Status Icon Counters. It does not disable hover animation or change the configured icon size multiplier, hexagon geometry, orbit layout, or counter values for ordinary effects.
+
+### Nik's Token Tags + Status Icon Counters + Simraki
+
+When Nik's Token Tags (`niks-token-tags`) and Simraki's Radial Effects (`simraki-radial-effects`) are active, Icons Compatibility detects Nik's letter effects through the `flags.niks-token-tags.combatLetter` flag.
+
+For those letter tags only, the compatibility:
+
+- Skips Simraki's Status Icon Counters badge renderer, so the tag letter is not covered by a stack/duration counter.
+- Prevents Simraki hover animation, click actions, and tooltips from treating the tag as a regular active effect.
+- Keeps the tag's frame background and border at Simraki's default colors instead of allowing the custom background/border settings to affect it.
+
+The following Simraki settings remain active for Nik's Token Tags:
+
+- Orbit Trajectory / Orbit Shape
+- Effect Icon Shape
+- Effect Size Multiplier
+- Effect Opacity
+- Icon Spacing
+- Start Angle
+- Base Orbit Radius
+- Reverse Direction
+
+All other Simraki settings are excluded from the tag rendering/interaction path.
+
+The world setting **Nik's Token Tags Compatibility** controls this behavior and is enabled by default. Turning it off restores Simraki's normal handling of those effects, including its Status Icon Counters integration.
 
 ## Compatibility
 
@@ -35,6 +60,8 @@ This compatibility targets Simraki's current 3.x container structure and does **
 - Target modules:
   - Image Context (`image-context`)
   - Simraki's Radial Effects 3.x (`simraki-radial-effects`)
+  - Nik's Token Tags (`niks-token-tags`)
+  - Status Icon Counters (`statuscounter`, optional; used by Simraki's counter integration)
 
 ## Installation
 
@@ -44,6 +71,6 @@ After a GitHub Release has been published, install using this manifest URL:
 
 ## Development notes
 
-The refresh repair runs after the synchronous `_refreshEffects` chain, rather than inside Simraki's own rendering function. This avoids modifying Simraki's files and keeps the compatibility independent of Status Icon Counters.
+The refresh repair runs after the synchronous `_refreshEffects` chain, rather than inside Simraki's own rendering function. The Nik's Token Tags integration wraps Simraki's exported effect-rendering method at runtime and does not modify either third-party module's files.
 
-In-game testing is required to confirm behavior with the installed Foundry, Simraki, game system, and other token-effect modules.
+In-game testing is required to confirm behavior with the installed Foundry, Simraki, Nik's Token Tags, game system, and other token-effect modules.
