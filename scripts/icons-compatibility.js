@@ -114,11 +114,9 @@ async function normalizeExistingNikTagDurations() {
       if (!isNikTokenTagEffect(effect)) continue;
 
       const duration = effect.duration ?? {};
-      const hasDuration = Object.values(PERMANENT_NIK_TAG_DURATION).some(
-        (_, index) => {
-          const key = Object.keys(PERMANENT_NIK_TAG_DURATION)[index];
-          return duration[key] !== null && duration[key] !== undefined;
-        }
+      const durationFields = ["startTime", "seconds", "combat", "rounds", "turns"];
+      const hasDuration = durationFields.some(
+        (key) => duration[key] !== null && duration[key] !== undefined
       );
       if (!hasDuration) continue;
 
@@ -613,7 +611,10 @@ scope: "world",
 config: true,
 type: Boolean,
 default: true,
-onChange: refreshAllTokenEffects
+onChange: (enabled) => {
+      refreshAllTokenEffects();
+      if (enabled) void normalizeExistingNikTagDurations();
+    }
 });
 console.log(`[${MODULE_ID}] Initialized`);
 });
