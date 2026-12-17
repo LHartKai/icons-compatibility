@@ -52,6 +52,114 @@ effect,
 );
 return Boolean(letter);
 }
+const PERMANENT_NIK_TAG_DURATION = Object.freeze({
+  startTime: null,
+  seconds: null,
+  combat: null,
+  rounds: null,
+  turns: null
+});
+
+/**
+ * Nik's Token Tags currently creates marker effects without any duration.
+ * Treat those effects as permanent until Nik removes them from the actor.
+ * Status Icon Counters may write ActiveEffect.duration fields; this bridge
+ * rejects those writes for Nik's marker effects only.
+ */
+function setPermanentNikTagDurationOnCreate(effect) {
+  if (!effect?.updateSource) return;
+  effect.updateSource({ duration: { ...PERMANENT_NIK_TAG_DURATION } });
+}
+
+function setPermanentNikTagDurationOnUpdate(changes) {
+  if (!changes || typeof changes !== "object") return;
+
+  // Both dotted and expanded duration updates are used by Foundry modules.
+  for (const key of Object.keys(changes)) {
+    if (key === "duration" || key.startsWith("duration.")) {
+      delete changes[key];
+    }
+  }
+
+  changes.duration = { ...PERMANENT_NIK_TAG_DURATION };
+}
+
+function collectActorsWithNikTags() {
+  const actors = new Set();
+
+  for (const actor of game.actors ?? []) actors.add(actor);
+  for (const combat of game.combats ?? []) {
+    for (const combatant of combat.combatants ?? []) {
+      if (combatant.actor) actors.add(combatant.actor);
+    }
+  }
+  for (const token of canvas?.tokens?.placeables ?? []) {
+    if (token.actor) actors.add(token.actor);
+  }
+  for (const scene of game.scenes ?? []) {
+    for (const tokenDocument of scene.tokens ?? []) {
+      if (tokenDocument.actor) actors.add(tokenDocument.actor);
+    }
+  }
+
+  return actors;
+}
+
+async function normalizeExistingNikTagDurations() {
+  if (!isNikTokenTagsCompatibilityEnabled()) return;
+
+  const updates = [];
+  for (const actor of collectActorsWithNikTags()) {
+    for (const effect of actor.effects ?? []) {
+      if (!isNikTokenTagEffect(effect)) continue;
+
+      const duration = effect.duration ?? {};
+      const hasDuration = Object.values(PERMANENT_NIK_TAG_DURATION).some(
+        (_, index) => {
+          const key = Object.keys(PERMANENT_NIK_TAG_DURATION)[index];
+          return duration[key] !== null && duration[key] !== undefined;
+        }
+      );
+      if (!hasDuration) continue;
+
+      updates.push(
+        effect.update(
+          { duration: { ...PERMANENT_NIK_TAG_DURATION } },
+          { animate: false }
+        ).catch((error) => {
+          console.warn(
+            `[${MODULE_ID}] Could not make Nik token tag permanent on "${actor.name}":`,
+            error
+          );
+        })
+      );
+    }
+  }
+
+  await Promise.all(updates);
+}
+
+function installNikTokenTagDurationCompatibility() {
+  if (!game.modules.get(NIKS_TOKEN_TAGS_MODULE_ID)?.active) return;
+
+  Hooks.on("preCreateActiveEffect", (effect) => {
+    if (!isNikTokenTagsCompatibilityEnabled()) return;
+    if (!isNikTokenTagEffect(effect)) return;
+    setPermanentNikTagDurationOnCreate(effect);
+  });
+
+  Hooks.on("preUpdateActiveEffect", (effect, changes) => {
+    if (!isNikTokenTagsCompatibilityEnabled()) return;
+    if (!isNikTokenTagEffect(effect)) return;
+    setPermanentNikTagDurationOnUpdate(changes);
+  });
+
+  void normalizeExistingNikTagDurations();
+  console.log(
+    `[${MODULE_ID}] Nik token tag duration is controlled by Nik and remains permanent until the tag is removed.`
+  );
+}
+
 function isNikTokenTagsCompatibilityEnabled() {
 if (!game.modules.get(NIKS_TOKEN_TAGS_MODULE_ID)?.active) return false;
 try {
@@ -500,7 +608,7 @@ Hooks.once("init", () => {
 game.settings.register(MODULE_ID, NIKS_TOKEN_TAGS_COMPAT_SETTING, {
 name: "Nik's Token Tags Compatibility",
 hint:
-"When enabled, Status Icon Counters badges and Simraki interactions are suppressed on Nik's Token Tags. Only the selected Simraki icon and orbit settings affect those tags.",
+"When enabled, Nik's Token Tags remain permanent until Nik removes them; Status Icon Counters cannot assign their duration, and Simraki interactions/badges are suppressed. Only the selected Simraki icon and orbit settings affect the tags.",
 scope: "world",
 config: true,
 type: Boolean,
@@ -512,7 +620,8 @@ console.log(`[${MODULE_ID}] Initialized`);
 Hooks.once("ready", () => {
 installSimrakiStatusCounterCompatibility();
 installSimrakiRefreshScaleCompatibility();
-void installSimrakiNikTokenTagsCompatibility();
+installNikTokenTagDurationCompatibility();
+  void installSimrakiNikTokenTagsCompatibility();
 if (!game.modules.get(IMAGE_CONTEXT_MODULE_ID)?.active) {
 console.log(
 `[${MODULE_ID}] Image Context is not active; compatibility listener was not installed.`
