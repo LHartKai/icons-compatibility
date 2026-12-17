@@ -43,7 +43,7 @@ For those letter tags only, the compatibility:
 
 - Skips Simraki's Status Icon Counters badge renderer, so the tag letter is not covered by a stack/duration counter.
 - Prevents Simraki hover animation, click actions, and tooltips from treating the tag as a regular active effect.
-- Keeps the tag's frame background and border at Simraki's default colors instead of allowing the custom background/border settings to affect it.
+- Removes Simraki's background, border, and decorative frame entirely from the Nik tag. The original Nik icon remains visible; Simraki's icon shape is used only as a clipping mask, with no outline or background drawn.
 
 The following Simraki settings remain active for Nik's Token Tags:
 
